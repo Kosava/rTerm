@@ -1,0 +1,60 @@
+# Maintainer: Alen
+#
+# Lokalni build (iz ovog foldera, packaging/arch):
+#     makepkg -si
+#
+# PKGBUILD je namerno ovde, a ne u korenu projekta: makepkg pravi svoje
+# `src/` i `pkg/` foldere pored PKGBUILD-a, a `src/` je već Rust kod.
+#
+# Kad projekat bude na GitHub-u, zameni `source` i `_srcdir` sa:
+#     source=("git+https://github.com/KORISNIK/rterm.git")
+#     _srcdir="$srcdir/rterm"
+# (i dodaj 'git' u makedepends)
+
+pkgname=rterm
+pkgver=0.6.2
+pkgrel=1
+pkgdesc="Terminal emulator za Wayland i X11 (Rust + Slint)"
+arch=('x86_64' 'aarch64')
+license=('unknown')
+depends=(
+    'gcc-libs' 'glibc'
+    'fontconfig' 'freetype2'
+    'libglvnd'                              # OpenGL za Slint renderer
+    'wayland' 'libxkbcommon'                # Wayland
+    'libx11' 'libxcursor' 'libxrandr' 'libxi' 'libxkbcommon-x11'  # X11
+)
+makedepends=('cargo')
+optdepends=('ttf-jetbrains-mono: preporučeni font')
+options=('!lto' '!debug')
+source=()
+sha256sums=()
+
+# Koren projekta (dva nivoa iznad ovog PKGBUILD-a)
+_srcdir="$(realpath "$startdir/../..")"
+
+prepare() {
+    cd "$_srcdir"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "$_srcdir"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR="$_srcdir/target"
+    cargo build --frozen --release
+}
+
+check() {
+    cd "$_srcdir"
+    "$_srcdir/target/release/rterm" --version
+}
+
+package() {
+    cd "$_srcdir"
+    install -Dm755 target/release/rterm "$pkgdir/usr/bin/rterm"
+    install -Dm644 assets/rterm.desktop "$pkgdir/usr/share/applications/rterm.desktop"
+    install -Dm644 assets/rterm.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/rterm.svg"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/rterm/README.md"
+}

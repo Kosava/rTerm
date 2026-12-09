@@ -1,0 +1,20 @@
+[package]
+name = "rterm"
+version = "0.6.2"
+edition = "2024"
+description = "Terminal emulator za Wayland i X11 (Rust + Slint)"
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+serde = { version = "1.0.229", features = ["derive"] }
+slint = { version = "1.19.1", features = ["unstable-winit-030"] }
+toml = "1.2.3"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

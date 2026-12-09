@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=rTerm
+GenericName=Terminal
+Comment=Terminal emulator (Rust + Slint)
+Exec=rterm
+Icon=rterm
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;commandline;cmd;terminal;
+StartupWMClass=rterm
+Actions=dropdown;
+
+[Desktop Action dropdown]
+Name=rTerm dropdown
+Exec=rterm --dropdown

@@ -1,0 +1,348 @@
+// rTerm — prozor Podešavanja
+//
+// Svaka izmena se odmah vidi u terminalu (pregled uživo).
+// "Sačuvaj" upisuje u ~/.config/rterm/rterm.toml, "Otkaži" vraća kako je bilo.
+
+import { ComboBox, SpinBox, Switch, LineEdit, Button, ScrollView, Palette } from "std-widgets.slint";
+import { BarTheme } from "tabbar.slint";
+
+export struct ThemeCard {
+    name: string,
+    background: color,
+    foreground: color,
+    colors: [color],   // 8 osnovnih boja teme
+}
+
+component ThemeItem inherits Rectangle {
+    in property <ThemeCard> card;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 58px;
+    border-radius: 8px;
+    background: card.background;
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? BarTheme.accent : touch.has-hover ? BarTheme.text-dim : BarTheme.hover-bg;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            Text {
+                text: card.name;
+                color: card.foreground;
+                font-size: 13px;
+                font-weight: root.selected ? 700 : 400;
+                vertical-alignment: center;
+            }
+            if root.selected: Text {
+                text: "✓";
+                color: BarTheme.accent;
+                font-size: 14px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            for c in card.colors: Rectangle {
+                width: 18px;
+                height: 12px;
+                border-radius: 3px;
+                background: c;
+            }
+        }
+    }
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 12px;
+
+    VerticalLayout {
+        alignment: center;
+        min-width: 150px;
+        horizontal-stretch: 0;
+        Text {
+            text: root.label;
+            color: BarTheme.text;
+            font-size: 13px;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            color: BarTheme.text-dim;
+            font-size: 11px;
+        }
+    }
+
+    @children
+}
+
+component Section inherits Text {
+    color: BarTheme.accent;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+export component SettingsWindow inherits Window {
+    title: "rTerm — Podešavanja";
+    icon: @image-url("../assets/rterm.svg");
+    preferred-width: 760px;
+    preferred-height: 560px;
+    min-width: 620px;
+    min-height: 460px;
+    background: BarTheme.bar-bg;
+
+    in property <bool> dark: true;
+    in property <[ThemeCard]> themes;
+    in property <[string]> fonts;
+    in property <string> config-path;
+
+    in-out property <int> theme-index;
+    in-out property <int> font-index;
+    in-out property <int> font-size: 14;
+    in-out property <int> cursor-index;      // 0 blok, 1 linija, 2 podvlaka
+    in-out property <bool> blink: true;
+    in-out property <int> scrollback: 10000;
+    in-out property <string> shell;
+    in-out property <int> tabbar-index;      // 0 uvek, 1 samo za više tabova
+    in-out property <bool> confirm-close: true;
+    in-out property <int> text-padding: 6;
+    in-out property <int> right-click-index;  // 0 kopiraj/nalepi, 1 uvek nalepi, 2 ništa
+    in-out property <int> dropdown-width: 100;
+    in-out property <int> dropdown-height: 45;
+
+    callback changed();       // bilo koja izmena -> pregled uživo
+    callback save();
+    callback cancel();
+    callback reset-defaults();
+    callback open-config();
+
+    // Prati da li je tema svetla ili tamna
+    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.cancel(); return accept; }
+            return reject;
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 16px;
+                vertical-stretch: 1;
+
+                // --- leva kolona: teme
+                VerticalLayout {
+                    width: 250px;
+                    spacing: 8px;
+
+                    Section { text: "TEMA"; }
+
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 6px;
+                            padding-right: 12px;
+                            for t[i] in root.themes: ThemeItem {
+                                card: t;
+                                selected: i == root.theme-index;
+                                clicked => {
+                                    root.theme-index = i;
+                                    root.changed();
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Svoje teme stavi u ~/.config/rterm/themes/\n(primer: moja-tema.toml.example)";
+                        color: BarTheme.text-dim;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // --- desna kolona: opcije
+                Rectangle {
+                    border-radius: 10px;
+                    background: BarTheme.active-bg;
+                    horizontal-stretch: 1;
+
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            alignment: start;
+
+                            Section { text: "FONT"; }
+                            Row {
+                                label: "Font";
+                                hint: "samo monospace fontovi";
+                                ComboBox {
+                                    model: root.fonts;
+                                    current-index <=> root.font-index;
+                                    selected => { root.changed(); }
+                                }
+                            }
+                            Row {
+                                label: "Veličina";
+                                hint: "Ctrl+= / Ctrl+- privremeno";
+                                SpinBox {
+                                    minimum: 6;
+                                    maximum: 48;
+                                    value <=> root.font-size;
+                                    edited => { root.changed(); }
+                                }
+                            }
+
+                            Section { text: "KURSOR"; }
+                            Row {
+                                label: "Oblik";
+                                ComboBox {
+                                    model: ["Blok", "Linija", "Podvlaka"];
+                                    current-index <=> root.cursor-index;
+                                    selected => { root.changed(); }
+                                }
+                            }
+                            Row {
+                                label: "Treptanje";
+                                Switch {
+                                    checked <=> root.blink;
+                                    toggled => { root.changed(); }
+                                }
+                            }
+
+                            Section { text: "TERMINAL"; }
+                            Row {
+                                label: "Istorija";
+                                hint: "broj linija za skrolovanje";
+                                SpinBox {
+                                    minimum: 0;
+                                    maximum: 200000;
+                                    step-size: 1000;
+                                    value <=> root.scrollback;
+                                    edited => { root.changed(); }
+                                }
+                            }
+                            Row {
+                                label: "Shell";
+                                hint: "važi za nove tabove";
+                                LineEdit {
+                                    placeholder-text: "prazno = $SHELL";
+                                    text <=> root.shell;
+                                    edited => { root.changed(); }
+                                }
+                            }
+                            Row {
+                                label: "Razmak oko teksta";
+                                hint: "u pikselima";
+                                SpinBox {
+                                    minimum: 0;
+                                    maximum: 40;
+                                    value <=> root.text-padding;
+                                    edited => { root.changed(); }
+                                }
+                            }
+
+                            Section { text: "MIŠ"; }
+                            Row {
+                                label: "Desni klik";
+                                hint: "kao Windows Terminal";
+                                ComboBox {
+                                    model: ["Kopiraj označeno, inače nalepi", "Uvek nalepi", "Ništa"];
+                                    current-index <=> root.right-click-index;
+                                    selected => { root.changed(); }
+                                }
+                            }
+
+                            Section { text: "PROZOR"; }
+                            Row {
+                                label: "Traka sa tabovima";
+                                ComboBox {
+                                    model: ["Uvek prikazana", "Samo kad ima više tabova"];
+                                    current-index <=> root.tabbar-index;
+                                    selected => { root.changed(); }
+                                }
+                            }
+                            Row {
+                                label: "Pitaj pre zatvaranja";
+                                hint: "ako u tabu radi program";
+                                Switch {
+                                    checked <=> root.confirm-close;
+                                    toggled => { root.changed(); }
+                                }
+                            }
+
+                            Section { text: "DROPDOWN (rterm --dropdown)"; }
+                            Row {
+                                label: "Širina";
+                                hint: "% ekrana";
+                                SpinBox {
+                                    minimum: 20;
+                                    maximum: 100;
+                                    step-size: 5;
+                                    value <=> root.dropdown-width;
+                                    edited => { root.changed(); }
+                                }
+                            }
+                            Row {
+                                label: "Visina";
+                                hint: "% ekrana";
+                                SpinBox {
+                                    minimum: 10;
+                                    maximum: 100;
+                                    step-size: 5;
+                                    value <=> root.dropdown-height;
+                                    edited => { root.changed(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- donja traka sa dugmićima
+            Rectangle {
+                height: 1px;
+                background: BarTheme.hover-bg;
+            }
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 8px;
+
+                Button {
+                    text: "Otvori config fajl";
+                    clicked => { root.open-config(); }
+                }
+                Button {
+                    text: "Podrazumevano";
+                    clicked => { root.reset-defaults(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: "Otkaži";
+                    clicked => { root.cancel(); }
+                }
+                Button {
+                    text: "Sačuvaj";
+                    primary: true;
+                    clicked => { root.save(); }
+                }
+            }
+        }
+    }
+}

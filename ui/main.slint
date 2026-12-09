@@ -1,0 +1,421 @@
+// rTerm — glavni prozor (faza 5: split prozora i pretraga)
+
+import { TabBar, TabInfo, ConfirmDialog, BarTheme } from "tabbar.slint";
+import { SettingsWindow, ThemeCard } from "settings.slint";
+import { SearchBar } from "searchbar.slint";
+export { TabInfo, BarTheme, SettingsWindow, ThemeCard }
+
+// Jedan "run": niz susednih ćelija u istom redu sa istim stilom.
+export struct Run {
+    col: int,
+    row: int,
+    len: int,        // broj ćelija koje run zauzima
+    text: string,
+    fg: color,
+    bg: color,
+    has-bg: bool,    // da li crtamo pozadinu (štedi elemente za default pozadinu)
+    bold: bool,
+    italic: bool,
+    underline: bool,
+}
+
+// Jedan panel (terminal) u tabu. Položaj računa Rust (stablo podela).
+export struct PaneView {
+    id: int,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    runs: [Run],
+    cursor-col: int,
+    cursor-row: int,
+    cursor-visible: bool,
+    cursor-shape: int,   // 0 blok, 1 linija, 2 podvlaka
+    history: int,        // linija u istoriji
+    offset: int,         // koliko je skrolovano gore
+    focused: bool,
+    link-hover: bool,    // miš je iznad linka (sa Ctrl) -> kursor "ruka"
+}
+
+// Razmak između dva panela; prevlači se mišem
+export struct Divider {
+    id: int,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    vertical: bool,      // true = paneli levo/desno
+}
+
+component TerminalView inherits Rectangle {
+    in property <PaneView> pane;
+    in property <bool> multi;           // ima više panela -> neaktivni se zatamne
+    in property <bool> window-focused;
+    in property <bool> blink-on;
+    in property <string> font-family;
+    in property <length> font-size;
+    in property <length> cell-width;
+    in property <length> cell-height;
+    in property <color> cursor-color;
+    in property <color> scrollbar-color;
+    in property <color> dim-color;
+
+    callback pointer(int, int, length, length, bool, bool, bool);
+    callback scrolled(length, bool, bool, bool) -> bool;
+    // Scrollbar: skroluj tako da offset (linija od dna) bude ovaj
+    callback scroll-to(int);
+
+    // Kursor je "pravi" samo u aktivnom panelu dok prozor ima fokus
+    property <bool> cursor-active: pane.focused && root.window-focused;
+
+    clip: true;
+
+    for run in pane.runs: Rectangle {
+        x: run.col * root.cell-width;
+        y: run.row * root.cell-height;
+        width: run.len * root.cell-width;
+        height: root.cell-height;
+        background: run.has-bg ? run.bg : transparent;
+
+        Text {
+            x: 0;
+            y: 0;
+            text: run.text;
+            color: run.fg;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            font-weight: run.bold ? 700 : 400;
+            font-italic: run.italic;
+        }
+
+        if run.underline: Rectangle {
+            y: parent.height - 2px;
+            height: 1px;
+            background: run.fg;
+        }
+    }
+
+    // Kursor: aktivan panel = izabrani oblik (trepće); inače prazan okvir.
+    if pane.cursor-visible && (root.blink-on || !root.cursor-active): Rectangle {
+        property <bool> hollow: !root.cursor-active;
+        x: pane.cursor-col * root.cell-width;
+        y: pane.cursor-shape == 2 && !self.hollow
+            ? (pane.cursor-row + 1) * root.cell-height - 2px
+            : pane.cursor-row * root.cell-height;
+        width: pane.cursor-shape == 1 && !self.hollow ? 2px : root.cell-width;
+        height: pane.cursor-shape == 2 && !self.hollow ? 2px : root.cell-height;
+        background: self.hollow ? transparent
+            : pane.cursor-shape == 0 ? root.cursor-color.with-alpha(0.6) : root.cursor-color;
+        border-width: self.hollow ? 1px : 0;
+        border-color: root.cursor-color;
+    }
+
+    // Neaktivni panel blago zatamnjen
+    if root.multi && !pane.focused: Rectangle {
+        background: root.dim-color;
+    }
+
+    TouchArea {
+        mouse-cursor: pane.link-hover ? MouseCursor.pointer : MouseCursor.text;
+        pointer-event(event) => {
+            root.pointer(
+                event.kind == PointerEventKind.down ? 0 : event.kind == PointerEventKind.move ? 2 : 1,
+                event.button == PointerEventButton.left ? 0
+                    : event.button == PointerEventButton.middle ? 1
+                    : event.button == PointerEventButton.right ? 2 : -1,
+                self.mouse-x, self.mouse-y,
+                event.modifiers.shift, event.modifiers.alt, event.modifiers.control);
+        }
+        scroll-event(event) => {
+            if root.scrolled(event.delta-y, event.modifiers.shift, event.modifiers.alt, event.modifiers.control) {
+                return accept;
+            }
+            return reject;
+        }
+    }
+    // Scrollbar: postoji kad ima istorije (u vim/less nema). Hvata se i vuče mišem,
+    // klik na prazan deo trake skače na to mesto, točkić iznad nje skroluje.
+    if pane.history > 0: Rectangle {
+        property <float> screen: root.height / root.cell-height;
+        property <length> thumb-h: max(28px, root.height * self.screen / (pane.history + self.screen));
+        property <length> thumb-y: (root.height - self.thumb-h) * (pane.history - pane.offset) / pane.history;
+        // Gde je u palčiću uhvaćeno (da ne "skoči" pod kursor)
+        property <length> grab;
+        property <bool> active: bar.has-hover || bar.pressed;
+
+        x: parent.width - self.width;
+        width: 14px;
+
+        // Traka se vidi samo pod mišem
+        background: self.active ? root.scrollbar-color.with-alpha(0.15) : transparent;
+        animate background { duration: 120ms; }
+
+        // Palčić: tanak kad miruje, širi pod mišem; sakriven na dnu dok miš nije tu
+        Rectangle {
+            x: parent.width - self.width - 2px;
+            y: parent.thumb-y;
+            width: parent.active ? 10px : 5px;
+            height: parent.thumb-h;
+            border-radius: self.width / 2;
+            background: root.scrollbar-color;
+            opacity: parent.active ? 1.0 : pane.offset > 0 ? 0.8 : 0.0;
+            animate width, opacity { duration: 120ms; }
+        }
+
+        function offset-at(top: length) -> int {
+            // Gornja ivica palčića -> koliko je linija skrolovano od dna
+            let frac = clamp(top / max(1px, self.height - self.thumb-h), 0, 1);
+            return round(pane.history * (1 - frac));
+        }
+
+        bar := TouchArea {
+            mouse-cursor: default;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    if self.mouse-y >= parent.thumb-y && self.mouse-y <= parent.thumb-y + parent.thumb-h {
+                        parent.grab = self.mouse-y - parent.thumb-y;
+                    } else {
+                        // Klik pored palčića: centriraj ga na mesto klika
+                        parent.grab = parent.thumb-h / 2;
+                        root.scroll-to(parent.offset-at(self.mouse-y - parent.grab));
+                    }
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.scroll-to(parent.offset-at(self.mouse-y - parent.grab));
+                }
+            }
+            scroll-event(event) => {
+                if root.scrolled(event.delta-y, event.modifiers.shift, event.modifiers.alt, event.modifiers.control) {
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    in property <string> window-title: "rTerm";
+    title: root.window-title;
+    // Dropdown režim: bez okvira, uvek iznad (na X11; na Waylandu odlučuje kompozitor)
+    in property <bool> dropdown;
+    no-frame: root.dropdown;
+    always-on-top: root.dropdown;
+    icon: @image-url("../assets/rterm.svg");
+    preferred-width: 900px;
+    preferred-height: 560px;
+    background: root.term-bg;
+
+    in property <[PaneView]> panes;
+    in property <[Divider]> dividers;
+    in property <[TabInfo]> tabs;
+    in property <int> active-tab;
+    in property <bool> confirm-visible;
+    in property <string> confirm-text;
+    in property <color> term-bg: #1e1e2e;
+    in property <color> cursor-color: #f5e0dc;
+    in property <color> scrollbar-color: #6c7086;
+    in property <color> divider-color: #313244;
+    in property <color> dim-color: #00000030;
+    // Rust menja ovo na ~0.5s dok kursor trepće
+    in property <bool> cursor-blink-on: true;
+
+    in property <bool> tabbar-visible: true;
+    in property <length> term-padding: 6px;
+    // Poruka o grešci (npr. u config fajlu); prazno = sakriveno
+    in property <string> error-text;
+
+    // Pretraga
+    in property <bool> search-visible;
+    // Pravougaonik panela u kome se traži (traka ide u njegov gornji desni ugao)
+    in property <length> search-pane-x;
+    in property <length> search-pane-y;
+    in property <length> search-pane-width;
+    in property <string> search-counter;
+    in property <bool> search-error;
+    in-out property <bool> search-case;
+    in-out property <bool> search-regex;
+
+    in property <string> font-family: "JetBrains Mono";
+    in property <length> font-size: 14px;
+
+    // Dimenzije ćelije mere se iz samog fonta (vidi `metric` ispod).
+    // Širina se meri na 100 znakova: jedan znak se zaokružuje (npr. 9 umesto 8.43),
+    // pa bi se tekst i mreža razilazili duž reda.
+    out property <length> cell-width: metric.preferred-width / 100;
+    out property <length> cell-height: metric.preferred-height;
+
+    // Prostor za terminale (bez paddinga) — Rust ga deli na panele.
+    out property <length> area-width: area.width;
+    out property <length> area-height: area.height;
+
+    // Ka Rustu
+    callback key-pressed(string, bool, bool, bool) -> bool; // text, ctrl, alt, shift
+    callback area-resized();
+    // pane, kind (0=down 1=up 2=move), button (0=levo 1=srednje 2=desno -1=nijedno), x, y, shift, alt, ctrl
+    callback pointer(int, int, int, length, length, bool, bool, bool);
+    callback scrolled(int, length, bool, bool, bool) -> bool; // pane, delta-y, shift, alt, ctrl
+    callback scroll-to(int, int);                              // pane, offset od dna (scrollbar)
+    callback divider-dragged(int, length, length);            // split id, x, y (u površini)
+    callback tab-clicked(int);
+    callback tab-close(int);
+    callback tab-renamed(int, string);
+    callback new-tab();
+    callback confirm-close(bool);
+    callback open-settings();
+    callback search-changed(string);
+    callback search-step(bool);   // true = gore (starije)
+    callback search-closed();
+
+    // Iz Rusta
+    public function focus-terminal() { focus.focus(); }
+    public function start-rename(index: int) { tabbar.editing-index = index; }
+    public function focus-search() { search.focus-input(); }
+
+    // Nevidljivi tekst za merenje ćelije (100 x "M")
+    metric := Text {
+        text: "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
+        font-family: root.font-family;
+        font-size: root.font-size;
+        visible: false;
+    }
+
+    // Jedini fokus za tastaturu; Rust prosleđuje tastere aktivnom panelu
+    focus := FocusScope {
+        key-pressed(event) => {
+            if root.key-pressed(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift) {
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    tabbar := TabBar {
+        y: 0;
+        width: parent.width;
+        height: root.tabbar-visible ? 34px : 0px;
+        visible: root.tabbar-visible;
+        tabs: root.tabs;
+        font-family: root.font-family;
+        tab-clicked(i) => { root.tab-clicked(i); }
+        tab-close(i) => { root.tab-close(i); }
+        tab-renamed(i, name) => { root.tab-renamed(i, name); }
+        new-tab => { root.new-tab(); }
+        open-settings => { root.open-settings(); }
+    }
+
+    area := Rectangle {
+        x: root.term-padding;
+        y: tabbar.height + max(2px, root.term-padding - 2px);
+        width: parent.width - 2 * root.term-padding;
+        height: parent.height - tabbar.height - 2 * max(2px, root.term-padding - 2px);
+
+        changed width => { root.area-resized(); }
+        changed height => { root.area-resized(); }
+
+        for p in root.panes: TerminalView {
+            x: p.x;
+            y: p.y;
+            width: p.width;
+            height: p.height;
+            pane: p;
+            multi: root.panes.length > 1;
+            window-focused: focus.has-focus;
+            blink-on: root.cursor-blink-on;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            cell-width: root.cell-width;
+            cell-height: root.cell-height;
+            cursor-color: root.cursor-color;
+            scrollbar-color: root.scrollbar-color;
+            dim-color: root.dim-color;
+            pointer(kind, button, x, y, shift, alt, ctrl) => {
+                if kind == 0 { focus.focus(); }
+                root.pointer(p.id, kind, button, x, y, shift, alt, ctrl);
+            }
+            scrolled(dy, shift, alt, ctrl) => {
+                return root.scrolled(p.id, dy, shift, alt, ctrl);
+            }
+            scroll-to(offset) => { root.scroll-to(p.id, offset); }
+        }
+
+        for d in root.dividers: Rectangle {
+            x: d.x;
+            y: d.y;
+            width: d.width;
+            height: d.height;
+
+            // Tanka linija na sredini razmaka
+            Rectangle {
+                x: d.vertical ? (parent.width - 1px) / 2 : 0;
+                y: d.vertical ? 0 : (parent.height - 1px) / 2;
+                width: d.vertical ? 1px : parent.width;
+                height: d.vertical ? parent.height : 1px;
+                background: drag.has-hover || drag.pressed ? BarTheme.accent : root.divider-color;
+            }
+
+            drag := TouchArea {
+                mouse-cursor: d.vertical ? MouseCursor.col-resize : MouseCursor.row-resize;
+                moved => {
+                    if self.pressed {
+                        root.divider-dragged(d.id, d.x + self.mouse-x, d.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+
+        search := SearchBar {
+            width: min(400px, max(220px, root.search-pane-width - 16px));
+            x: max(0px, root.search-pane-x + root.search-pane-width - self.width - 8px);
+            y: root.search-pane-y + 6px;
+            visible: root.search-visible;
+            counter: root.search-counter;
+            error: root.search-error;
+            case-sensitive <=> root.search-case;
+            regex <=> root.search-regex;
+            font-family: root.font-family;
+            changed(text) => { root.search-changed(text); }
+            step(up) => { root.search-step(up); }
+            closed => { root.search-closed(); }
+        }
+    }
+
+    // Dropdown: tanka linija na dnu da se vidi gde terminal prestaje
+    if root.dropdown: Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: BarTheme.accent;
+    }
+
+    // Traka sa greškom na dnu (npr. greška u rterm.toml)
+    if root.error-text != "": Rectangle {
+        x: 12px;
+        y: parent.height - self.height - 12px;
+        width: parent.width - 24px;
+        height: err.preferred-height + 16px;
+        border-radius: 8px;
+        background: BarTheme.bell;
+        err := Text {
+            x: 12px;
+            width: parent.width - 24px;
+            text: root.error-text;
+            color: BarTheme.bar-bg;
+            font-size: 12px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.confirm-visible: ConfirmDialog {
+        width: parent.width;
+        height: parent.height;
+        message: root.confirm-text;
+        answered(yes) => { root.confirm-close(yes); }
+    }
+
+    init => {
+        focus.focus();
+    }
+}

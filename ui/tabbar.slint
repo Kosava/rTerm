@@ -1,0 +1,317 @@
+// rTerm — traka sa tabovima i dijalog za potvrdu zatvaranja
+
+export struct TabInfo {
+    title: string,
+    active: bool,
+    activity: bool,   // novi izlaz dok tab nije aktivan
+    bell: bool,       // program je "zazvonio" (\a)
+}
+
+// Boje interfejsa — Rust ih postavlja iz aktivne teme
+export global BarTheme {
+    in property <color> bar-bg: #181825;
+    in property <color> active-bg: #1e1e2e;
+    in property <color> hover-bg: #313244;
+    in property <color> text: #cdd6f4;
+    in property <color> text-dim: #7f849c;
+    in property <color> accent: #89b4fa;
+    in property <color> activity: #f9e2af;
+    in property <color> bell: #f38ba8;
+}
+
+component TabButton inherits Rectangle {
+    in property <TabInfo> info;
+    in property <bool> editing;
+    in property <string> font-family;
+
+    callback activate();
+    callback close();
+    callback start-rename();
+    callback renamed(string);
+    callback rename-cancelled();
+
+    border-radius: 6px;
+    background: info.active ? BarTheme.active-bg : touch.has-hover ? BarTheme.hover-bg : transparent;
+    animate background { duration: 100ms; }
+
+    touch := TouchArea {
+        pointer-event(e) => {
+            // Srednji klik zatvara tab
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle {
+                root.close();
+            }
+        }
+        clicked => { root.activate(); }
+        double-clicked => { root.start-rename(); }
+    }
+
+    // Plava linija ispod aktivnog taba
+    if info.active: Rectangle {
+        y: parent.height - 2px;
+        x: 8px;
+        width: parent.width - 16px;
+        height: 2px;
+        border-radius: 1px;
+        background: BarTheme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 6px;
+        alignment: stretch;
+
+        // Tačka: žuta = novi izlaz, crvena = zvono
+        if info.bell || info.activity: Rectangle {
+            width: 6px;
+            height: 6px;
+            y: (parent.height - 6px) / 2;
+            border-radius: 3px;
+            background: info.bell ? BarTheme.bell : BarTheme.activity;
+        }
+
+        if !editing: Text {
+            text: info.title;
+            color: info.active ? BarTheme.text : BarTheme.text-dim;
+            font-family: root.font-family;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        if editing: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 3px;
+            background: BarTheme.bar-bg;
+            border-width: 1px;
+            border-color: BarTheme.accent;
+
+            esc := FocusScope {
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        root.rename-cancelled();
+                        return accept;
+                    }
+                    return reject;
+                }
+
+                input := TextInput {
+                    x: 4px;
+                    width: parent.width - 8px;
+                    text: info.title;
+                    color: BarTheme.text;
+                    selection-background-color: BarTheme.accent.with-alpha(0.5);
+                    font-family: root.font-family;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    init => {
+                        self.focus();
+                        self.select-all();
+                    }
+                    accepted => { root.renamed(self.text); }
+                    // Klik van polja = odustani
+                    changed has-focus => {
+                        if !self.has-focus { root.rename-cancelled(); }
+                    }
+                }
+            }
+        }
+
+        close-btn := Rectangle {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - 20px) / 2;
+            border-radius: 4px;
+            background: close-touch.has-hover ? BarTheme.hover-bg : transparent;
+            opacity: (touch.has-hover || close-touch.has-hover || info.active) ? 1 : 0;
+
+            Text {
+                text: "×";
+                color: close-touch.has-hover ? BarTheme.bell : BarTheme.text-dim;
+                font-size: 15px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            close-touch := TouchArea {
+                clicked => { root.close(); }
+            }
+        }
+    }
+}
+
+export component TabBar inherits Rectangle {
+    in property <[TabInfo]> tabs;
+    in property <string> font-family;
+    in-out property <int> editing-index: -1;
+
+    callback tab-clicked(int);
+    callback tab-close(int);
+    callback tab-renamed(int, string);
+    callback new-tab();
+    callback open-settings();
+
+    height: 34px;
+    background: BarTheme.bar-bg;
+
+    HorizontalLayout {
+        padding: 4px;
+        padding-bottom: 2px;
+        spacing: 2px;
+
+        for tab[i] in root.tabs: TabButton {
+            info: tab;
+            font-family: root.font-family;
+            editing: root.editing-index == i;
+            min-width: 70px;
+            max-width: 220px;
+            preferred-width: 220px;
+            horizontal-stretch: 1;
+
+            activate => { root.tab-clicked(i); }
+            close => { root.tab-close(i); }
+            start-rename => { root.editing-index = i; }
+            renamed(name) => {
+                root.editing-index = -1;
+                root.tab-renamed(i, name);
+            }
+            rename-cancelled => {
+                if root.editing-index == i { root.editing-index = -1; }
+            }
+        }
+
+        plus := Rectangle {
+            width: 28px;
+            border-radius: 6px;
+            background: plus-touch.has-hover ? BarTheme.hover-bg : transparent;
+
+            Text {
+                text: "+";
+                color: BarTheme.text-dim;
+                font-size: 17px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            plus-touch := TouchArea {
+                clicked => { root.new-tab(); }
+            }
+        }
+
+        // Ostatak trake prazan; dupli klik ovde otvara novi tab
+        Rectangle {
+            horizontal-stretch: 0.0001;
+            TouchArea {
+                double-clicked => { root.new-tab(); }
+            }
+        }
+
+        gear := Rectangle {
+            width: 28px;
+            border-radius: 6px;
+            background: gear-touch.has-hover ? BarTheme.hover-bg : transparent;
+
+            Text {
+                text: "⚙";
+                color: gear-touch.has-hover ? BarTheme.text : BarTheme.text-dim;
+                font-size: 15px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            gear-touch := TouchArea {
+                clicked => { root.open-settings(); }
+            }
+        }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+
+    height: 30px;
+    min-width: 90px;
+    border-radius: 6px;
+    background: primary
+        ? (touch.has-hover ? BarTheme.bell.brighter(0.1) : BarTheme.bell)
+        : (touch.has-hover ? BarTheme.hover-bg.brighter(0.2) : BarTheme.hover-bg);
+
+    Text {
+        text: root.text;
+        color: primary ? BarTheme.bar-bg : BarTheme.text;
+        font-size: 13px;
+        font-weight: primary ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Poluprovidni sloj preko celog prozora sa pitanjem
+export component ConfirmDialog inherits Rectangle {
+    in property <string> message;
+    callback answered(bool);
+
+    background: #00000080;
+
+    // Upija klikove da ne prođu do terminala
+    TouchArea { }
+
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.answered(false); return accept; }
+            if e.text == Key.Return { root.answered(true); return accept; }
+            return accept;
+        }
+    }
+
+    Rectangle {
+        width: min(420px, root.width - 40px);
+        height: box.preferred-height;
+        border-radius: 10px;
+        background: BarTheme.active-bg;
+        border-width: 1px;
+        border-color: BarTheme.hover-bg;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #00000080;
+
+        box := VerticalLayout {
+            padding: 18px;
+            spacing: 14px;
+
+            Text {
+                text: "Zatvoriti?";
+                color: BarTheme.text;
+                font-size: 15px;
+                font-weight: 700;
+            }
+            Text {
+                text: root.message + "\nAko zatvoriš, biće prekinut.";
+                color: BarTheme.text-dim;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                DialogButton {
+                    text: "Otkaži";
+                    clicked => { root.answered(false); }
+                }
+                DialogButton {
+                    text: "Zatvori";
+                    primary: true;
+                    clicked => { root.answered(true); }
+                }
+            }
+        }
+    }
+}

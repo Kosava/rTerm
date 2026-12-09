@@ -1,0 +1,161 @@
+// rTerm — traka za pretragu (Ctrl+Shift+F)
+//
+// Enter = prethodni (stariji) pogodak, Shift+Enter = sledeći, Esc = zatvori.
+
+import { BarTheme } from "tabbar.slint";
+
+component ToggleButton inherits Rectangle {
+    in property <string> text;
+    in property <string> tip;
+    in-out property <bool> checked;
+    callback toggled();
+
+    width: 26px;
+    height: 22px;
+    border-radius: 4px;
+    background: checked ? BarTheme.accent.with-alpha(0.3)
+        : touch.has-hover ? BarTheme.hover-bg : transparent;
+    border-width: checked ? 1px : 0;
+    border-color: BarTheme.accent;
+
+    Text {
+        text: root.text;
+        color: checked ? BarTheme.text : BarTheme.text-dim;
+        font-size: 11px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: touch.has-hover ? BarTheme.hover-bg : transparent;
+
+    Text {
+        text: root.text;
+        color: touch.has-hover ? BarTheme.text : BarTheme.text-dim;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SearchBar inherits Rectangle {
+    in property <string> counter;
+    in property <bool> error;
+    in property <string> font-family;
+    in-out property <bool> case-sensitive;
+    in-out property <bool> regex;
+
+    callback changed(string);
+    callback step(bool);   // true = gore
+    callback closed();
+
+    public function focus-input() {
+        input.focus();
+        input.select-all();
+    }
+
+    height: 36px;
+    border-radius: 8px;
+    background: BarTheme.bar-bg;
+    border-width: 1px;
+    border-color: root.error ? BarTheme.bell : input.has-focus ? BarTheme.accent : BarTheme.hover-bg;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000060;
+
+    // Upija klikove da ne odu u terminal ispod
+    TouchArea { }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 4px;
+
+        Text {
+            text: "⌕";
+            color: BarTheme.text-dim;
+            font-size: 15px;
+            vertical-alignment: center;
+        }
+
+        keys := FocusScope {
+            horizontal-stretch: 1;
+            // capture: hvatamo pre TextInput-a, jer on sam troši Enter
+            capture-key-pressed(e) => {
+                if e.text == Key.Escape { root.closed(); return accept; }
+                if e.text == Key.Return {
+                    root.step(!e.modifiers.shift);
+                    return accept;
+                }
+                if e.text == Key.UpArrow { root.step(true); return accept; }
+                if e.text == Key.DownArrow { root.step(false); return accept; }
+                return reject;
+            }
+
+            input := TextInput {
+                color: BarTheme.text;
+                selection-background-color: BarTheme.accent.with-alpha(0.5);
+                font-family: root.font-family;
+                font-size: 13px;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.changed(self.text); }
+            }
+        }
+
+        Text {
+            text: root.counter;
+            color: root.error ? BarTheme.bell : BarTheme.text-dim;
+            font-size: 11px;
+            vertical-alignment: center;
+            min-width: 46px;
+            horizontal-alignment: right;
+        }
+
+        ToggleButton {
+            y: (parent.height - self.height) / 2;
+            text: "Aa";
+            checked <=> root.case-sensitive;
+            toggled => { root.changed(input.text); }
+        }
+        ToggleButton {
+            y: (parent.height - self.height) / 2;
+            text: ".*";
+            checked <=> root.regex;
+            toggled => { root.changed(input.text); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            text: "↑";
+            clicked => { root.step(true); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            text: "↓";
+            clicked => { root.step(false); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            text: "×";
+            clicked => { root.closed(); }
+        }
+    }
+}
