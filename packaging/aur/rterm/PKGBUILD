@@ -20,7 +20,7 @@ optdepends=('ttf-jetbrains-mono: recommended font'
 options=('!lto' '!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # For a new tag: `updpkgsums && makepkg --printsrcinfo > .SRCINFO`
-sha256sums=('SKIP')
+sha256sums=('77a1302fcaa98803324e7ede80e2bb472107c18d0060cd8e34d8f90483079782')
 
 _dir() { echo "$srcdir"/[Rr][Tt]erm-"$pkgver"; }   # GitHub names it rTerm-<version>
 
