@@ -4,7 +4,7 @@
 prozora na panele, pretraga kroz istoriju, klikabilni linkovi, dropdown režim kao Yakuake/Guake i teme koje
 se menjaju uživo. Emulaciju terminala radi `alacritty_terminal`, isto jezgro kao u Alacritty-ju.
 
-[English](README.md)
+[English](README.md) · Licenca: [GPL-3.0](LICENSE)
 
 ## Mogućnosti
 
@@ -26,7 +26,16 @@ se menjaju uživo. Emulaciju terminala radi `alacritty_terminal`, isto jezgro ka
 
 ## Instalacija
 
-### Arch Linux
+### Arch Linux (AUR)
+
+```sh
+yay -S rterm        # poslednje izdanje
+yay -S rterm-git    # poslednji main
+```
+
+(`paru` radi isto.) PKGBUILD-ovi su u [`packaging/aur/`](packaging/aur/).
+
+### Arch Linux (iz ovog repozitorijuma)
 
 ```sh
 git clone https://github.com/Kosava/rTerm.git
@@ -228,3 +237,8 @@ istaknuti, a trenutni jače. Brojač pokazuje „trenutni/ukupno“.
 - [x] **Faza 5:** split prozora (stablo podela, razdelnici, uvećanje panela) i pretraga (istaknuti pogoci, regex, velika/mala slova)
 - [x] **Faza 6:** klikabilni linkovi (URL + OSC 8) i dropdown režim
 - [ ] Ideje: desni klik meni, prevlačenje tabova mišem, providnost pozadine
+
+## Licenca
+
+[GPL-3.0-or-later](LICENSE). rTerm koristi [Slint](https://slint.dev) pod njegovom GPL-3.0 licencom i
+[alacritty_terminal](https://github.com/alacritty/alacritty) (Apache-2.0).

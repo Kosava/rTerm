@@ -3,6 +3,8 @@ name = "rterm"
 version = "0.6.2"
 edition = "2024"
 description = "Terminal emulator za Wayland i X11 (Rust + Slint)"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Kosava/rTerm"
 
 [dependencies]
 alacritty_terminal = "0.26.0"

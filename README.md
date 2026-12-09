@@ -4,7 +4,7 @@
 split panes, search through the scrollback, clickable links, a Yakuake/Guake-style dropdown mode and themes
 that change live. Terminal emulation is done by `alacritty_terminal`, the same core Alacritty uses.
 
-[Srpski](README.sr.md)
+[Srpski](README.sr.md) · License: [GPL-3.0](LICENSE)
 
 ## Features
 
@@ -27,7 +27,16 @@ that change live. Terminal emulation is done by `alacritty_terminal`, the same c
 
 ## Installation
 
-### Arch Linux
+### Arch Linux (AUR)
+
+```sh
+yay -S rterm        # latest release
+yay -S rterm-git    # latest main
+```
+
+(`paru` works the same way.) The PKGBUILDs are in [`packaging/aur/`](packaging/aur/).
+
+### Arch Linux (from this repository)
 
 ```sh
 git clone https://github.com/Kosava/rTerm.git
@@ -230,3 +239,8 @@ every visible match is highlighted, the current one more strongly. The counter s
 - [x] **Stage 5:** split panes (split tree, dividers, pane zoom) and search (highlighted matches, regex, case)
 - [x] **Stage 6:** clickable links (URL + OSC 8) and dropdown mode
 - [ ] Ideas: a right-click menu, dragging tabs with the mouse, background transparency
+
+## License
+
+[GPL-3.0-or-later](LICENSE). rTerm uses [Slint](https://slint.dev) under its GPL-3.0 license and
+[alacritty_terminal](https://github.com/alacritty/alacritty) (Apache-2.0).
