@@ -6,17 +6,15 @@
 # PKGBUILD je namerno ovde, a ne u korenu projekta: makepkg pravi svoje
 # `src/` i `pkg/` foldere pored PKGBUILD-a, a `src/` je već Rust kod.
 #
-# Kad projekat bude na GitHub-u, zameni `source` i `_srcdir` sa:
-#     source=("git+https://github.com/KORISNIK/rterm.git")
-#     _srcdir="$srcdir/rterm"
-# (i dodaj 'git' u makedepends)
+# AUR paketi (izdanje sa GitHub-a i -git) su u packaging/aur/.
 
 pkgname=rterm
 pkgver=0.6.2
 pkgrel=1
 pkgdesc="Terminal emulator za Wayland i X11 (Rust + Slint)"
 arch=('x86_64' 'aarch64')
-license=('unknown')
+url="https://github.com/Kosava/rTerm"
+license=('GPL-3.0-or-later')
 depends=(
     'gcc-libs' 'glibc'
     'fontconfig' 'freetype2'
